@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<title>Combat Game</title>
+<style>
+    body {
+        margin: 0;
+        overflow: hidden;
+        background: #111;
+        font-family: Arial;
+        color: white;
+    }
+    #hud {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        z-index: 3;
+        font-size: 18px;
+        pointer-events: none;
+    }
+</style>
+</head>
+<body>
+<div id="hud">
+    Player HP: <span id="php">100</span> |
+    Bot HP: <span id="bhp">150</span> |
+    Weapon: <span id="weaponName">Glock</span>
+    <br>Switch Weapons: 1 = Glock, 2 = AK-47, 3 = Shotgun
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = innerWidth;
+canvas.height = innerHeight;
+
+// ----------------------
+// Player + Bot
+// ----------------------
+const player = {
+    x: canvas.width/2,
+    y: canvas.height/2,
+    size: 20,
+    speed: 4,
+    hp: 100,
+    angle: 0
+};
+
+const bot = {
+    x: 200,
+    y: 200,
+    size: 20,
+    speed: 2.2,
+    hp: 150,
+    shootCooldown: 0,
+    dodgeCooldown: 0
+};
+
+// ----------------------
+// Weapons
+// ----------------------
+const weapons = {
+    "Glock":   { damage: 10, speed: 10, cooldown: 10, pellets: 1, spread: 0.05 },
+    "AK-47":   { damage: 15, speed: 12, cooldown: 5, pellets: 1, spread: 0.08 },
+    "Shotgun": { damage: 7,  speed: 9,  cooldown: 40, pellets: 6, spread: 0.4 }
+};
+
+let currentWeapon = "Glock";
+
+document.addEventListener("keydown", e => {
+    if (e.key === "1") currentWeapon = "Glock";
+    if (e.key === "2") currentWeapon = "AK-47";
+    if (e.key === "3") currentWeapon = "Shotgun";
+    document.getElementById("weaponName").textContent = currentWeapon;
+});
+
+// ----------------------
+let bullets = [];
+let botBullets = [];
+let keys = {};
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+canvas.addEventListener("mousemove", e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    player.angle = Math.atan2(my - player.y, mx - player.x);
+});
+
+canvas.addEventListener("mousedown", () => shootPlayer());
+
+// ----------------------
+// Shooting logic
+// ----------------------
+let shootCooldown = 0;
+
+function shootPlayer() {
+    const w = weapons[currentWeapon];
+    if (shootCooldown > 0) return;
+    shootCooldown = w.cooldown;
+
+    for (let i = 0; i < w.pellets; i++) {
+        const spreadAngle = player.angle + (Math.random()*w.spread - w.spread/2);
+        bullets.push({
+            x: player.x,
+            y: player.y,
+            angle: spreadAngle,
+            speed: w.speed,
+            damage: w.damage
+        });
+    }
+}
+
+function botShoot() {
+    const w = weapons["AK-47"];
+    const angle = Math.atan2(player.y - bot.y, player.x - bot.x);
+    botBullets.push({
+        x: bot.x,
+        y: bot.y,
+        angle: angle + (Math.random()*0.15 - 0.075),
+        speed: w.speed,
+        damage: w.damage
+    });
+}
+
+// ----------------------
+// Game Loop
+// ----------------------
+function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+
+// ----------------------
+// Update
+// ----------------------
+function update() {
+    // --------- Player Movement
+    if (keys['w']) player.y -= player.speed;
+    if (keys['s']) player.y += player.speed;
+    if (keys['a']) player.x -= player.speed;
+    if (keys['d']) player.x += player.speed;
+
+    // Reduce cooldowns
+    shootCooldown--;
+    bot.shootCooldown--;
+    bot.dodgeCooldown--;
+
+    // --------- Better Bot AI
+    const angleToPlayer = Math.atan2(player.y - bot.y, player.x - bot.x);
+    const dist = Math.hypot(player.x - bot.x, player.y - bot.y);
+
+    // Move toward player
+    bot.x += Math.cos(angleToPlayer) * bot.speed;
+    bot.y += Math.sin(angleToPlayer) * bot.speed;
+
+    // Dodge sideways when close
+    if (dist < 250 && bot.dodgeCooldown <= 0) {
+        const dodgeDir = Math.random() > 0.5 ? 1 : -1;
+        bot.x += Math.cos(angleToPlayer + Math.PI/2 * dodgeDir) * 60;
+        bot.y += Math.sin(angleToPlayer + Math.PI/2 * dodgeDir) * 60;
+        bot.dodgeCooldown = 100;
+    }
+
+    // Bot shoots if player roughly in front
+    if (bot.shootCooldown <= 0 && dist < 600) {
+        botShoot();
+        bot.shootCooldown = 20;
+    }
+
+    // --------- Player bullets
+    bullets.forEach((b, i) => {
+        b.x += Math.cos(b.angle) * b.speed;
+        b.y += Math.sin(b.angle) * b.speed;
+        if (Math.hypot(b.x - bot.x, b.y - bot.y) < bot.size) {
+            bot.hp -= b.damage;
+            bullets.splice(i, 1);
+        }
+    });
+
+    // --------- Bot bullets
+    botBullets.forEach((b, i) => {
+        b.x += Math.cos(b.angle) * b.speed;
+        b.y += Math.sin(b.angle) * b.speed;
+        if (Math.hypot(b.x - player.x, b.y - player.y) < player.size) {
+            player.hp -= b.damage;
+            botBullets.splice(i, 1);
+        }
+    });
+
+    document.getElementById("php").textContent = player.hp;
+    document.getElementById("bhp").textContent = bot.hp;
+
+    if (player.hp <= 0) alert("You lose!");
+    if (bot.hp <= 0) alert("You win!");
+}
+
+// ----------------------
+// Draw
+// ----------------------
+function draw() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // Player
+    ctx.fillStyle = "cyan";
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.size, 0, Math.PI*2);
+    ctx.fill();
+
+    // Bot
+    ctx.fillStyle = "red";
+    ctx.beginPath();
+    ctx.arc(bot.x, bot.y, bot.size, 0, Math.PI*2);
+    ctx.fill();
+
+    // Player bullets
+    ctx.fillStyle = "yellow";
+    bullets.forEach(b => {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 5, 0, Math.PI*2);
+        ctx.fill();
+    });
+
+    // Bot bullets
+    ctx.fillStyle = "orange";
+    botBullets.forEach(b => {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 5, 0, Math.PI*2);
+        ctx.fill();
+    });
+}
+
+loop();
+</script>
+</body>
+</html>
